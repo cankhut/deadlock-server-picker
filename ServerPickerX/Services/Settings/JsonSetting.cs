@@ -221,9 +221,15 @@ namespace ServerPickerX.Settings
 
             try
             {
+                // Turned into bytes here, in one go, before anything is awaited. Written
+                // straight into the file, the serializer carried on on another thread
+                // while the window went on changing the same presets, and the save failed
+                // with "Collection was modified" (ticking boxes quickly was enough)
+                byte[] json = JsonSerializer.SerializeToUtf8Bytes(this, serializerOptions);
+
                 await using (FileStream file = File.Create(temporaryPath))
                 {
-                    await JsonSerializer.SerializeAsync(file, this, serializerOptions);
+                    await file.WriteAsync(json);
 
                     // Settles the bytes on the drive before anything is
                     // replaced, so the move cannot swap in a file the

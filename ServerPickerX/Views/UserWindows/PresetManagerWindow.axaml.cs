@@ -303,8 +303,9 @@ namespace ServerPickerX.Views
                 return;
             }
 
+            // The list is not sorted again here: a re-sort rebuilds it, which cleared the
+            // selection and jumped back to the top with every tick. A header click sorts it
             await vm.PersistSelectedPresetServerKeysAsync();
-            ReapplyServerSortIfNeeded();
         }
 
         private async void AllowAllBtn_Click(object? sender, RoutedEventArgs e)
@@ -325,7 +326,6 @@ namespace ServerPickerX.Views
             }
 
             await vm.SetAllPresetServersAllowedAsync(isAllowed);
-            ReapplyServerSortIfNeeded();
         }
 
         private async void ServerList_KeyDown(object? sender, KeyEventArgs e)
@@ -360,7 +360,6 @@ namespace ServerPickerX.Views
             }
 
             await vm.PersistSelectedPresetServerKeysAsync();
-            ReapplyServerSortIfNeeded();
         }
 
         private void ServerHeader_Tapped(object? sender, TappedEventArgs e)

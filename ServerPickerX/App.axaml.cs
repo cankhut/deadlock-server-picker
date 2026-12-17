@@ -10,6 +10,7 @@ using ServerPickerX.Services.Games;
 using ServerPickerX.Services.Localizations;
 using ServerPickerX.Services.Loggers;
 using ServerPickerX.Services.MessageBoxes;
+using ServerPickerX.Services.Pings;
 using ServerPickerX.Services.Players;
 using ServerPickerX.Services.Processes;
 using ServerPickerX.Services.Servers;
@@ -47,6 +48,12 @@ namespace ServerPickerX
             serviceCollection.AddSingleton<HttpClient>();
             serviceCollection.AddSingleton<IPlayerCountService, SteamPlayerCountService>();
 
+            // Linux pings through one shared ICMP socket, so a carrier grade NAT sees one session
+            // instead of one per request and stops refusing them. Windows keeps the Ping class
+            serviceCollection.AddSingleton<IPingService>(serviceProvider => OperatingSystem.IsLinux()
+                ? new IcmpSocketPingService(serviceProvider.GetRequiredService<ILoggerService>())
+                : new SystemPingService());
+
             // Register a provider that loads definitions once and expose it as a singleton
             serviceCollection.AddSingleton<ServerDefinitionProvider>();
 
@@ -82,6 +89,10 @@ namespace ServerPickerX
             });
             serviceCollection.AddTransient<WindowsFirewallService>();
             serviceCollection.AddTransient<LinuxFirewallService>();
+
+            // One for the whole session: it holds the rights the password window gave, so the
+            // password is asked for once and not by every firewall service that is created
+            serviceCollection.AddSingleton<LinuxIptablesRunner>();
             serviceCollection.AddTransient<ISystemFirewallService>(serviceProvider =>
             {
                 ILoggerService loggerService = serviceProvider.GetRequiredService<ILoggerService>();

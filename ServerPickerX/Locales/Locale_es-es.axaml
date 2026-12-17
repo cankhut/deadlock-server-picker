@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, no preguntar de nuevo</x:String>
   <x:String x:Key="ShowHiddenNotices">Mostrar avisos ocultos</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Volver a mostrar todos los avisos ocultos</x:String>
+  <x:String x:Key="FirewallAccessDialogue">No se ha cambiado nada. El firewall solo se puede cambiar con tu contraseña, así que inténtalo de nuevo y escríbela en la ventana que se abre.</x:String>
 </ResourceDictionary>

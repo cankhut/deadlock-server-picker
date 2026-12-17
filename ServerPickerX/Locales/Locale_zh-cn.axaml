@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok，不再询问</x:String>
   <x:String x:Key="ShowHiddenNotices">重新显示提示</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">重新显示所有已隐藏的提示</x:String>
+  <x:String x:Key="FirewallAccessDialogue">没有做任何更改。只有输入你的密码才能更改防火墙，请重试，并在弹出的窗口中输入密码。</x:String>
 </ResourceDictionary>

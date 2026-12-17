@@ -64,11 +64,32 @@ still deleted when their server is unblocked, so an upgrade leaves nothing stran
 any more. Deleting a rule that is not there must never count as a failure, because "Unblock all" passes
 every server. Read both stdout and stderr *before* awaiting the exit, or a full pipe deadlocks the child.
 `GetBlockedServersAsync` reads the rules back, so Linux now reconciles like Windows. It runs while the
-server list loads and uses `sudo -n`, so it can never wait on a password prompt; when it cannot read the
+server list loads, which is where the password window comes up when the app starts; when it cannot read the
 rules it returns null and the saved state stands. **Remove App Rules** also removes every rule with the
 comment that no listed server owns (relays Valve has since dropped). The comment must stay plain letters,
 digits and `_`, or iptables quotes it in `-S` output and the app stops recognising its own rules;
 `LinuxFirewallServiceTests` guards that.
+- **Linux asks for the password once per session, in the desktop's own window, and needs no terminal.**
+`LinuxIptablesRunner` (a singleton) starts the app's own executable as root with `--iptables-helper`
+(`IptablesHelper`, branched off in `Program.Main` before Avalonia starts) through `sudo -n` when that needs no
+password, else `pkexec --disable-internal-agent`, and sends every later command through that one helper over
+its stdin/stdout until the app closes (closing the pipe ends it; it cannot be killed from the app, it is root).
+The app never sees the password. The helper runs only the exact commands `LinuxFirewallService` builds
+(`ListCommand`, `BlockCommand`, `UnblockCommand`); anything else, `--modprobe` included, is refused, so keep
+`IptablesHelper.AllowedCommands` and those builders in step (`IptablesHelperTests` checks). It never touches
+a file: a root process writing the log would leave root-owned files in the user's folder. A closed password
+window throws `FirewallAccessException` before anything changed (an info message, cards untouched), and the
+read-back then stops asking for the rest of the session; blocking and unblocking still ask. Never add a
+"never ask" setup such as a NOPASSWD sudo rule for iptables: its `--modprobe` option runs any program as
+root, so that would hand root to anything the user runs. `RunDeadlockServerPicker.sh` no longer uses sudo; it
+marks the app executable and starts it detached, so the terminal can be closed.
+- **Linux pings go through one shared ICMP socket, at most 8 servers at a time.** `IcmpSocketPingService`
+(from upstream 1.3.2) sends every echo through one unprivileged datagram socket, so a carrier-grade NAT sees
+one session, where the `Ping` class started a `ping` process with its own identifier per request and a sweep
+of hundreds ran the NAT out of sessions (100% loss). It falls back to the `Ping` class when
+`net.ipv4.ping_group_range` forbids the socket. `ServerModel` limits concurrent server pings on Linux only;
+Windows keeps the `Ping` class and its speed. A ping that a newer one replaced returns without writing
+anything, and the newer one takes over the reading from before the replaced one started.
 - **The "servers updated" message lists what changed.** `SyncServersAsync` compares Valve's new list
 with `last_server_lists` (per game, Valve's code to the name on the card) through `ServerListChanges`,
 by code, so a rename is not news, and at most 10 names per list. The list is saved only once the update
@@ -111,7 +132,8 @@ played charts (`GetGamesByConcurrentPlayers`) is asked next and the game is look
 outside the top 100 has no count anywhere, and then nothing is shown rather than another game's number.
 - **Releases are built by `.github/workflows/release.yml`.** Publishing a GitHub release builds both zips
 on a Windows runner (the exe only gets its icon there), checks their contents and the Linux script's line
-endings, writes `SHA256SUMS.txt`, attests the zips and attaches everything. The tag must be `v` followed
+endings, writes the Linux zip with `.github/scripts/zip_linux.py` so the app and the script keep their
+executable bit (Compress-Archive drops it, and then a double-click did not start the app), writes `SHA256SUMS.txt`, attests the zips and attaches everything. The tag must be `v` followed
 by the csproj `AssemblyVersion`. "Run workflow" on the Actions tab does a dry run without a release.
 - **Avalonia 12 moved some APIs.** For example `IClipboard` is in `Avalonia.Input.Platform` and reading text is
 `TryGetTextAsync()`, not `GetTextAsync()`. Check the Avalonia 12 docs rather than assuming Avalonia 11 signatures.

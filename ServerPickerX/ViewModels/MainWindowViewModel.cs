@@ -8,6 +8,7 @@ using ServerPickerX.Services.DependencyInjection;
 using ServerPickerX.Services.Localizations;
 using ServerPickerX.Services.Loggers;
 using ServerPickerX.Services.MessageBoxes;
+using ServerPickerX.Services.Pings;
 using ServerPickerX.Services.Players;
 using ServerPickerX.Services.Servers;
 using ServerPickerX.Services.SystemFirewalls;
@@ -116,6 +117,7 @@ namespace ServerPickerX.ViewModels
         private readonly ISystemFirewallService _systemFirewallService;
         private readonly JsonSetting _jsonSetting;
         private readonly IPlayerCountService? _playerCountService;
+        private readonly IPingService _pingService;
 
         // Parameterless constructor, allows design previewer to instantiate this class since it doesn't support DI
         public MainWindowViewModel()
@@ -127,6 +129,7 @@ namespace ServerPickerX.ViewModels
             _systemFirewallService = ServiceLocator.GetRequiredService<ISystemFirewallService>();
             _jsonSetting = ServiceLocator.GetRequiredService<JsonSetting>();
             _playerCountService = ServiceLocator.GetService<IPlayerCountService>();
+            _pingService = ServiceLocator.GetService<IPingService>() ?? new SystemPingService();
         }
 
         // DI constructor, allows inversion of control and unit tests mocking
@@ -137,7 +140,8 @@ namespace ServerPickerX.ViewModels
             IServerDataService serverDataService,
             ISystemFirewallService systemFirewallService,
             JsonSetting jsonSetting,
-            IPlayerCountService? playerCountService = null
+            IPlayerCountService? playerCountService = null,
+            IPingService? pingService = null
             )
         {
             _loggerService = loggerService;
@@ -147,7 +151,11 @@ namespace ServerPickerX.ViewModels
             _systemFirewallService = systemFirewallService;
             _jsonSetting = jsonSetting;
             _playerCountService = playerCountService;
+            _pingService = pingService ?? new SystemPingService();
         }
+
+        // On Linux this sends every ping through one shared socket, see IcmpSocketPingService
+        public IPingService PingService => _pingService;
 
         public async Task LoadServersAsync()
         {
@@ -209,9 +217,11 @@ namespace ServerPickerX.ViewModels
 
             ApplyStoredBlockedState();
 
-            await ReconcileBlockedStateAsync();
-
+            // Before the firewall is read: on Linux that read is where the password window
+            // comes up, and the cards show their last pings while it is open
             ApplyStoredReadings();
+
+            await ReconcileBlockedStateAsync();
 
             OnPropertyChanged(nameof(FilteredServerModels));
             OnPropertyChanged(nameof(BlockedServerCount));
@@ -353,7 +363,7 @@ namespace ServerPickerX.ViewModels
                 // timeouts and destroys the reading taken before it was blocked
                 List<Task> probes = serverModels
                     .Where(serverModel => !serverModel.IsBlocked)
-                    .Select(serverModel => serverModel.PingServerAsync())
+                    .Select(serverModel => serverModel.PingServerAsync(_pingService))
                     .ToList();
 
                 if (probes.Count == 0)
@@ -390,7 +400,7 @@ namespace ServerPickerX.ViewModels
                 return;
             }
 
-            SelectedDataGridServerModel.PingServer();
+            SelectedDataGridServerModel.PingServer(_pingService);
         }
 
         // Flips one server between blocked and allowed, called by a card click
@@ -621,6 +631,16 @@ namespace ServerPickerX.ViewModels
 
                 return false;
             }
+            catch (FirewallAccessException ex)
+            {
+                // Linux only: no rights to change the firewall, so nothing was changed and
+                // every card is still right. Asking again happens on the next try
+                await _loggerService.LogWarningAsync("The firewall was not changed: " + ex.Message);
+
+                await ShowFirewallAccessNoticeAsync(ex);
+
+                return false;
+            }
             catch (Exception ex)
             {
                 await _loggerService.LogErrorAsync("An error has occurred while blocking or unblocking servers.", ex.Message);
@@ -657,6 +677,29 @@ namespace ServerPickerX.ViewModels
             await _messageBoxService.ShowMessageBoxAsync(
                 _localizationService.GetLocaleValue("MessageBoxErrorTitle"),
                 message,
+                Icon.Error
+                );
+        }
+
+        // Linux only, nothing was changed. A closed password window was the person's own
+        // choice, so that is said as information. A window that could not be shown at all
+        // is an error, and the log says why
+        public async Task ShowFirewallAccessNoticeAsync(FirewallAccessException ex)
+        {
+            if (ex.PasswordWindowClosed)
+            {
+                await _messageBoxService.ShowMessageBoxAsync(
+                    _localizationService.GetLocaleValue("MessageBoxInfoTitle"),
+                    _localizationService.GetLocaleValue("FirewallAccessDialogue"),
+                    Icon.Info
+                    );
+
+                return;
+            }
+
+            await _messageBoxService.ShowMessageBoxAsync(
+                _localizationService.GetLocaleValue("MessageBoxErrorTitle"),
+                _localizationService.GetLocaleValue("FirewallErrorDialogue"),
                 Icon.Error
                 );
         }

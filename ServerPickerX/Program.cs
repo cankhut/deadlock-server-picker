@@ -2,6 +2,7 @@ using Avalonia;
 using Optris.Icons.Avalonia;
 using Optris.Icons.Avalonia.FontAwesome;
 using ServerPickerX.Constants;
+using ServerPickerX.Services.SystemFirewalls;
 using ServerPickerX.Settings;
 using System;
 using System.Diagnostics.CodeAnalysis;
@@ -16,8 +17,17 @@ namespace ServerPickerX
         // SynchronizationContext-reliant code before AppMain is called: things aren't initialized
         // yet and stuff might break.
         [STAThread]
-        public static void Main(string[] args) => BuildAvaloniaApp()
-            .StartWithClassicDesktopLifetime(args);
+        public static int Main(string[] args)
+        {
+            // The app starting itself as root on Linux, once per session, to change the
+            // firewall. That copy opens no window and does nothing else, see IptablesHelper
+            if (OperatingSystem.IsLinux() && args is [IptablesHelper.Argument])
+            {
+                return IptablesHelper.Run();
+            }
+
+            return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
 
         // Avalonia configuration, don't remove; also used by visual designer.
         public static AppBuilder BuildAvaloniaApp()

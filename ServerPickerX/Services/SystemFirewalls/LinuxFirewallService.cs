@@ -2,7 +2,6 @@ using ServerPickerX.Models;
 using ServerPickerX.Services.Localizations;
 using ServerPickerX.Services.Loggers;
 using ServerPickerX.Services.MessageBoxes;
-using ServerPickerX.Services.Processes;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -15,7 +14,7 @@ namespace ServerPickerX.Services.SystemFirewalls
         ILoggerService _loggerService,
         ILocalizationService _localizationService,
         IMessageBoxService _messageBoxService,
-        IProcessService _processService
+        LinuxIptablesRunner _iptablesRunner
         ) : ISystemFirewallService
     {
         // Waits a few seconds for the iptables lock instead of failing outright.
@@ -47,6 +46,17 @@ namespace ServerPickerX.Services.SystemFirewalls
 
         private static readonly string?[] InboundShape =
             ["-A", "INPUT", "-s", null, "-j", "DROP"];
+
+        // Every command this service runs. The root helper runs these and nothing else
+        // (IptablesHelper.IsAllowed), and IptablesHelperTests checks each one against it
+        public static string ListCommand(bool inbound = false)
+            => $"{LockWait} -S {(inbound ? "INPUT" : "OUTPUT")}";
+
+        public static string BlockCommand(IEnumerable<string> addresses)
+            => $"{LockWait} -I {string.Format(OutboundRule, string.Join(",", addresses))}";
+
+        public static string UnblockCommand(IEnumerable<string> addresses, bool olderInboundRule = false)
+            => $"{LockWait} -D {string.Format(olderInboundRule ? InboundRule : OutboundRule, string.Join(",", addresses))}";
 
         // Both passes read the rules once first, then only add what is missing and
         // only remove what is there. Every server is tried, and the ones that fail
@@ -82,7 +92,7 @@ namespace ServerPickerX.Services.SystemFirewalls
                         continue;
                     }
 
-                    await RunIptablesAsync($"{LockWait} -I {string.Format(OutboundRule, string.Join(",", missingAddresses))}");
+                    await RunIptablesAsync(BlockCommand(missingAddresses));
 
                     foreach (string address in missingAddresses)
                     {
@@ -135,9 +145,9 @@ namespace ServerPickerX.Services.SystemFirewalls
         {
             List<string> addresses = GetAddresses(serverModel).ToList();
 
-            int removed = await RemoveEveryCopyAsync(addresses, rules.Outbound, OutboundRule);
+            int removed = await RemoveEveryCopyAsync(addresses, rules.Outbound, olderInboundRule: false);
 
-            removed += await RemoveEveryCopyAsync(addresses, rules.Inbound, InboundRule);
+            removed += await RemoveEveryCopyAsync(addresses, rules.Inbound, olderInboundRule: true);
 
             return removed;
         }
@@ -146,7 +156,7 @@ namespace ServerPickerX.Services.SystemFirewalls
         // deleting a rule that is not there as an error, and "Unblock all" goes through
         // every server, blocked or not. Each round lowers the counts, so this always
         // comes to an end
-        private async Task<int> RemoveEveryCopyAsync(IReadOnlyList<string> addresses, Dictionary<string, int> copies, string rule)
+        private async Task<int> RemoveEveryCopyAsync(IReadOnlyList<string> addresses, Dictionary<string, int> copies, bool olderInboundRule)
         {
             int removed = 0;
 
@@ -161,7 +171,7 @@ namespace ServerPickerX.Services.SystemFirewalls
                     return removed;
                 }
 
-                await RunIptablesAsync($"{LockWait} -D {string.Format(rule, string.Join(",", presentAddresses))}");
+                await RunIptablesAsync(UnblockCommand(presentAddresses, olderInboundRule));
 
                 foreach (string address in presentAddresses)
                 {
@@ -179,8 +189,8 @@ namespace ServerPickerX.Services.SystemFirewalls
         // failure is all or nothing
         private async Task<AppRules> ReadAppRulesAsync(bool mayPrompt = true)
         {
-            string outbound = await RunIptablesAsync($"{LockWait} -S OUTPUT", mayPrompt);
-            string inbound = await RunIptablesAsync($"{LockWait} -S INPUT", mayPrompt);
+            string outbound = await RunIptablesAsync(ListCommand(), mayPrompt);
+            string inbound = await RunIptablesAsync(ListCommand(inbound: true), mayPrompt);
 
             return new AppRules(ParseOutboundRules(outbound), ParseInboundRules(inbound));
         }
@@ -247,40 +257,12 @@ namespace ServerPickerX.Services.SystemFirewalls
             return rules;
         }
 
-        // Runs one iptables command and hands back what it printed. Anything but a
-        // clean exit is thrown, with what iptables said, rather than logged and
-        // passed over
-        private async Task<string> RunIptablesAsync(string arguments, bool mayPrompt = true)
-        {
-            using var process = _processService.CreateProcess("sudo");
-
-            // -n stops sudo from asking for a password. Asked, it waits in the terminal the
-            // app was started from, and whatever called it waits with it
-            process.StartInfo.Arguments = (mayPrompt ? "" : "-n ") + "iptables " + arguments;
-
-            process.Start();
-
-            // Both outputs are read while the command runs rather than after it
-            // exits. A command that fills either pipe stops and waits for it to be
-            // emptied, so waiting for the exit first would leave both sides waiting
-            // on each other for good
-            Task<string> stdOutTask = process.StandardOutput.ReadToEndAsync();
-            Task<string> stdErrTask = process.StandardError.ReadToEndAsync();
-
-            await process.WaitForExitAsync();
-
-            string stdOut = await stdOutTask;
-            string stdErr = (await stdErrTask).Trim();
-
-            if (process.ExitCode != 0)
-            {
-                throw new InvalidOperationException(
-                    $"iptables {arguments} exited with {process.ExitCode}: {stdErr}"
-                    );
-            }
-
-            return stdOut;
-        }
+        // Runs one iptables command and hands back what it printed. Anything but a clean
+        // exit is thrown, with what iptables said, rather than logged and passed over.
+        // The runner asks for the password once per session (the desktop's own password
+        // window) and keeps the rights until the app closes, see LinuxIptablesRunner
+        private Task<string> RunIptablesAsync(string arguments, bool mayPrompt = true)
+            => _iptablesRunner.RunAsync(arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries), mayPrompt);
 
         // Deletes only the rules this app added. The previous implementation ran
         // "iptables -F", which flushes every rule in the table and would take unrelated
@@ -331,7 +313,7 @@ namespace ServerPickerX.Services.SystemFirewalls
                         .Select(rule => rule.Key)
                         .ToList();
 
-                    removed += await RemoveEveryCopyAsync(leftoverAddresses, rules.Outbound, OutboundRule);
+                    removed += await RemoveEveryCopyAsync(leftoverAddresses, rules.Outbound, olderInboundRule: false);
                 }
                 catch (Exception ex)
                 {
@@ -368,14 +350,15 @@ namespace ServerPickerX.Services.SystemFirewalls
         // distributions drop iptables rules on a reboot, and without this the cards went on
         // showing servers as blocked that nothing blocked any more. Rules from older
         // versions count too, they are still in the firewall doing what they did.
-        // This runs while the server list loads, so it never asks for a password: a sudo
-        // prompt would wait in a terminal and hold the load up. When the rules cannot be
-        // read, the saved state is kept, which is how it worked before
+        // This runs while the server list loads, so this is where the password window
+        // comes up when the app starts, the one time it is asked for. Once it was closed
+        // it is not asked for here again this session, only when blocking or unblocking.
+        // When the rules cannot be read, the saved state is kept
         public async Task<List<ServerModel>?> GetBlockedServersAsync(ObservableCollection<ServerModel> serverModels)
         {
             try
             {
-                AppRules rules = await ReadAppRulesAsync(mayPrompt: false);
+                AppRules rules = await ReadAppRulesAsync(mayPrompt: !_iptablesRunner.PasswordDeclined);
 
                 return serverModels
                     .Where(serverModel => GetAddresses(serverModel).Any(rules.Blocks))

@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok、今後は確認しない</x:String>
   <x:String x:Key="ShowHiddenNotices">非表示の通知を再表示</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">非表示にした通知をすべて再表示</x:String>
+  <x:String x:Key="FirewallAccessDialogue">何も変更されていません。ファイアウォールの変更にはパスワードが必要です。もう一度お試しいただき、表示されるウィンドウにパスワードを入力してください。</x:String>
 </ResourceDictionary>

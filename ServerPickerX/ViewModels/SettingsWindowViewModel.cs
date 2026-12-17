@@ -112,6 +112,16 @@ namespace ServerPickerX.ViewModels
                     await partlyResetViewModel.ShowFirewallFailureAsync(false, ex.FailedServers);
                 }
             }
+            catch (FirewallAccessException ex)
+            {
+                // Linux only: no rights to change the firewall, so no rule was touched
+                await _loggerService.LogWarningAsync("The firewall rules were not removed: " + ex.Message);
+
+                if (MainWindow.Instance?.DataContext is MainWindowViewModel noAccessViewModel)
+                {
+                    await noAccessViewModel.ShowFirewallAccessNoticeAsync(ex);
+                }
+            }
             catch (Exception ex)
             {
                 await _loggerService.LogErrorAsync("An error has occurred while resetting firewall.", ex.Message);

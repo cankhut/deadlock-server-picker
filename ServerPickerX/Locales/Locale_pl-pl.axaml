@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, nie pytaj ponownie</x:String>
   <x:String x:Key="ShowHiddenNotices">Pokaż ukryte powiadomienia</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Przywróć wszystkie ukryte powiadomienia</x:String>
+  <x:String x:Key="FirewallAccessDialogue">Nic nie zostało zmienione. Zaporę można zmienić tylko po podaniu hasła, więc spróbuj ponownie i wpisz je w oknie, które się otworzy.</x:String>
 </ResourceDictionary>

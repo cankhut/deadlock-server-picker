@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, больше не спрашивать</x:String>
   <x:String x:Key="ShowHiddenNotices">Показать скрытые уведомления</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Снова показывать все скрытые уведомления</x:String>
+  <x:String x:Key="FirewallAccessDialogue">Ничего не изменено. Брандмауэр можно изменить только с вашим паролем, поэтому попробуйте ещё раз и введите его в открывшемся окне.</x:String>
 </ResourceDictionary>

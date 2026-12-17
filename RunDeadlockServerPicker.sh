@@ -1,8 +1,15 @@
 #!/bin/bash
 
-# add execute permission and run the app as regular user but with sudo permissions on the current shell
-# DO NOT execute with `sudo ./DeadlockServerPicker` since it prevents `xdg-open` from accessing user environment variables
+# Starts Deadlock Server Picker, for when double-clicking the app does not start it (an archive
+# tool that dropped its "this is a program" mark). Nothing here needs your password: the app
+# asks for it once, in your desktop's own password window, so this terminal can be closed as
+# soon as the app is open.
+# DO NOT start the app with `sudo ./DeadlockServerPicker`: running the whole app as root keeps
+# `xdg-open` from reaching your desktop session, so links would not open
 
-sudo chmod +x DeadlockServerPicker
+cd "$(dirname "$0")" || exit 1
 
-./DeadlockServerPicker
+chmod +x DeadlockServerPicker
+
+# Started on its own, so closing this terminal does not close the app
+nohup ./DeadlockServerPicker >/dev/null 2>&1 &

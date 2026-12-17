@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, bir daha sorma</x:String>
   <x:String x:Key="ShowHiddenNotices">Gizlenen Uyarıları Göster</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Gizlenen tüm uyarıları tekrar göster</x:String>
+  <x:String x:Key="FirewallAccessDialogue">Hiçbir şey değiştirilmedi. Güvenlik duvarı yalnızca parolanla değiştirilebilir. Tekrar dene ve açılan pencereye parolanı gir.</x:String>
 </ResourceDictionary>

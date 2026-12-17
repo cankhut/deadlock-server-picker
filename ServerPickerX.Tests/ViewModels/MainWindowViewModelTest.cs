@@ -140,7 +140,7 @@ namespace ServerPickerX.Tests.ViewModels
             await _vm.LoadServersAsync();
             _vm.PingServers(_vm.ServerModels);
 
-            await Task.Delay(70); // Pinging is done in parallel operation and is not awaited
+            await WaitForPingsAsync(_vm.ServerModels); // Pinging is done in parallel operation and is not awaited
 
             // Assert
             Assert.NotEmpty(_vm.ServerModels);
@@ -167,7 +167,7 @@ namespace ServerPickerX.Tests.ViewModels
             _vm.SelectedDataGridServerModel = _vm.ServerModels[0];
             _vm.PingSelectedServer();
 
-            await Task.Delay(70); // Pinging is done in parallel operation and is not awaited
+            await WaitForPingsAsync(_vm.ServerModels); // Pinging is done in parallel operation and is not awaited
 
             // Assert
             Assert.NotEmpty(_vm.ServerModels);
@@ -320,7 +320,7 @@ namespace ServerPickerX.Tests.ViewModels
 
             var result = await _vm.UnblockAllAsync();
 
-            await Task.Delay(70); // ping operations are fire-and-forget (background tasks)
+            await WaitForPingsAsync(_vm.ServerModels); // ping operations are fire-and-forget (background tasks)
 
             // Assert
             Assert.True(result);
@@ -421,7 +421,7 @@ namespace ServerPickerX.Tests.ViewModels
             // Act
             var result = await _vm.PerformOperationAsync(true, serverModels);
 
-            await Task.Delay(70); // ping operations are fire-and-forget (background tasks)
+            await WaitForPingsAsync(serverModels); // ping operations are fire-and-forget (background tasks)
 
             // Assert
             Assert.True(result);
@@ -476,7 +476,7 @@ namespace ServerPickerX.Tests.ViewModels
             // Act
             var result = await _vm.PerformOperationAsync(false, serverModels);
 
-            await Task.Delay(70); // ping operations are fire-and-forget (background tasks)
+            await WaitForPingsAsync(serverModels); // ping operations are fire-and-forget (background tasks)
 
             // Assert
             Assert.True(result);
@@ -512,6 +512,22 @@ namespace ServerPickerX.Tests.ViewModels
 
             Assert.Single(filtered);
             Assert.Contains(s1, filtered);
+        }
+
+        // Pinging is fire-and-forget. A fixed wait was too short wherever a ping takes
+        // longer, on Linux each one is a ping process, so this waits until every ping that
+        // was started has written its result, for 10 seconds at most
+        private static async Task WaitForPingsAsync(IEnumerable<ServerModel> serverModels)
+        {
+            Task timeout = Task.Delay(TimeSpan.FromSeconds(10));
+
+            while (serverModels.Any(serverModel => serverModel.Ping == ServerModel.PendingReading
+                || serverModel.PacketLoss == ServerModel.PendingReading))
+            {
+                Assert.False(timeout.IsCompleted, "Timed out waiting for the servers to be pinged");
+
+                await Task.Delay(10);
+            }
         }
 
         public object ReflectGetField(object obj, string propertyName)

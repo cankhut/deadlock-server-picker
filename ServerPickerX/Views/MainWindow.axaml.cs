@@ -181,7 +181,7 @@ namespace ServerPickerX.Views
         {
             if (sender is MenuItem { DataContext: ServerModel serverModel })
             {
-                serverModel.PingServer();
+                serverModel.PingServer((DataContext as MainWindowViewModel)?.PingService);
             }
         }
 

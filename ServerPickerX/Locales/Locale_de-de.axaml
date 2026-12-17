@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, nicht mehr fragen</x:String>
   <x:String x:Key="ShowHiddenNotices">Hinweise wieder anzeigen</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Alle ausgeblendeten Hinweise wieder anzeigen</x:String>
+  <x:String x:Key="FirewallAccessDialogue">Es wurde nichts geändert. Die Firewall lässt sich nur mit deinem Passwort ändern. Versuch es noch einmal und gib es in dem Fenster ein, das sich öffnet.</x:String>
 </ResourceDictionary>

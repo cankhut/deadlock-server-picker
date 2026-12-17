@@ -1,8 +1,8 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using ServerPickerX.Services.Pings;
 using System;
 using System.Collections.Generic;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -41,12 +41,33 @@ namespace ServerPickerX.Models
 
         public List<RelayModel> RelayModels { get; set; } = [];
 
+        // On Linux only this many servers are pinged at once. A sweep that pings every
+        // server together sends hundreds of requests in a burst, and networks behind
+        // carrier grade NAT start refusing them (see IcmpSocketPingService). Windows
+        // pings as it always has, so its refresh is no slower
+        public const int MaxConcurrentServerPingsOnLinux = 8;
+
+        private static readonly SemaphoreSlim? LinuxPingLimiter =
+            OperatingSystem.IsLinux() ? new SemaphoreSlim(MaxConcurrentServerPingsOnLinux) : null;
+
+        // Used when no ping service is handed in, as in the tests
+        private static readonly IPingService SystemPing = new SystemPingService();
+
         private CancellationTokenSource? _cancelTokenSource;
 
-        public async void PingServer() => await PingServerAsync();
+        // The reading the card showed before the ping now running started. A ping that
+        // replaces one still running takes this over: the pending mark that one left on
+        // the card is not a reading, and keeping it would lose a blocked server's last ping
+        private string? _pingBefore;
+        private string? _packetLossBefore;
+        private string? _statusBefore;
 
-        public async Task PingServerAsync()
+        public async void PingServer(IPingService? pingService = null) => await PingServerAsync(pingService);
+
+        public async Task PingServerAsync(IPingService? pingService = null)
         {
+            pingService ??= SystemPing;
+
             if (this._cancelTokenSource != null)
             {
                 this._cancelTokenSource.Cancel();
@@ -55,16 +76,42 @@ namespace ServerPickerX.Models
             this._cancelTokenSource = new CancellationTokenSource();
             var cancelToken = this._cancelTokenSource.Token;
 
-            using var ping = new Ping();
-
             // A blocked server drops every probe, so the reading taken before it was
             // blocked is restored rather than replaced with a row of timeouts
-            string? previousPing = Ping;
-            string? previousPacketLoss = PacketLoss;
-            string? previousStatus = Status;
+            if (Ping != PendingReading)
+            {
+                _pingBefore = Ping;
+                _packetLossBefore = PacketLoss;
+                _statusBefore = Status;
+            }
 
             Ping = PendingReading;
 
+            if (LinuxPingLimiter != null)
+            {
+                try
+                {
+                    await LinuxPingLimiter.WaitAsync(cancelToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A newer ping of this server replaced this one while it waited its turn
+                    return;
+                }
+            }
+
+            try
+            {
+                await PingRelaysAsync(pingService, cancelToken);
+            }
+            finally
+            {
+                LinuxPingLimiter?.Release();
+            }
+        }
+
+        private async Task PingRelaysAsync(IPingService pingService, CancellationToken cancelToken)
+        {
             RelayModel? bestRelay = null;
             long bestRtt = long.MaxValue;
 
@@ -73,20 +120,27 @@ namespace ServerPickerX.Models
             {
                 try
                 {
-                    var res = await ping.SendPingAsync(
-                        address: IPAddress.Parse(relay.IPv4), 
-                        timeout: TimeSpan.FromMilliseconds(800), 
-                        options: new PingOptions(), 
-                        cancellationToken: cancelToken
+                    long? rtt = await pingService.SendPingAsync(
+                        IPAddress.Parse(relay.IPv4),
+                        TimeSpan.FromMilliseconds(800),
+                        cancelToken
                         );
 
-                    if (res.Status == IPStatus.Success && res.RoundtripTime >= 0 && res.RoundtripTime < bestRtt)
+                    if (rtt != null && rtt.Value < bestRtt)
                     {
-                        bestRtt = res.RoundtripTime;
+                        bestRtt = rtt.Value;
                         bestRelay = relay;
                     }
                 }
-                catch (Exception ex) when(ex is OperationCanceledException) { }
+                catch (OperationCanceledException) { }
+            }
+
+            // A newer ping of this server cancelled this one, so the results are its to
+            // write. Carrying on would count the cancelled probes as lost and could put
+            // this old reading on the card after the newer one
+            if (cancelToken.IsCancellationRequested)
+            {
+                return;
             }
 
             if (bestRelay != null)
@@ -102,20 +156,24 @@ namespace ServerPickerX.Models
                 {
                     try
                     {
-                        var res = await ping.SendPingAsync(
-                            address: IPAddress.Parse(bestRelay.IPv4), 
-                            timeout: TimeSpan.FromMilliseconds(2000), 
-                            options: new PingOptions(), 
-                            cancellationToken: cancelToken
+                        long? rtt = await pingService.SendPingAsync(
+                            IPAddress.Parse(bestRelay.IPv4),
+                            TimeSpan.FromMilliseconds(2000),
+                            cancelToken
                             );
 
-                        if (res.Status == IPStatus.Success && res.RoundtripTime >= 0)
+                        if (rtt != null)
                         {
                             successCount++;
-                            totalRtt += res.RoundtripTime;
+                            totalRtt += rtt.Value;
                         }
                     }
-                    catch (Exception ex) when (ex is OperationCanceledException) { }
+                    catch (OperationCanceledException) { }
+                }
+
+                if (cancelToken.IsCancellationRequested)
+                {
+                    return;
                 }
 
                 if (successCount > 0)
@@ -133,12 +191,12 @@ namespace ServerPickerX.Models
                 }
                 else
                 {
-                    RestoreReading(previousPing, previousPacketLoss, previousStatus);
+                    RestoreReading(_pingBefore, _packetLossBefore, _statusBefore);
                 }
             }
             else if (Ping == PendingReading)
             {
-                RestoreReading(previousPing, previousPacketLoss, previousStatus);
+                RestoreReading(_pingBefore, _packetLossBefore, _statusBefore);
             }
         }
 

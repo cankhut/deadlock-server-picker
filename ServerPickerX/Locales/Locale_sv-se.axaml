@@ -112,4 +112,5 @@
   <x:String x:Key="OkDontAskAgain">Ok, fråga inte igen</x:String>
   <x:String x:Key="ShowHiddenNotices">Visa dolda meddelanden</x:String>
   <x:String x:Key="ShowHiddenNoticesToolTip">Visa alla dolda meddelanden igen</x:String>
+  <x:String x:Key="FirewallAccessDialogue">Inget ändrades. Brandväggen kan bara ändras med ditt lösenord, så försök igen och skriv det i fönstret som öppnas.</x:String>
 </ResourceDictionary>
